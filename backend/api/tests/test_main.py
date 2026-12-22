@@ -10,12 +10,23 @@ FACTORY_C = "CDF4P7N4QGYOH4NYSTJR4SJFE5SQXGD2LXSNBQWMI5MOS35KLCNUGU2S"
 
 
 @pytest.fixture
-def client_without_pool() -> Iterator[TestClient]:
-    with patch("main.create_pool", AsyncMock(side_effect=OSError("postgres down"))):
-        from main import app
+def client_without_pool(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org")
+    monkeypatch.setenv("STELLAR_NETWORK", "testnet")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://helios:helios@localhost:5432/helios")
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
 
-        with TestClient(app) as c:
-            yield c
+    from config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        with patch("main.create_pool", AsyncMock(side_effect=OSError("postgres down"))):
+            from main import app
+
+            with TestClient(app) as c:
+                yield c
+    finally:
+        get_settings.cache_clear()
 
 
 def test_activity_rejects_non_contract_address(client_without_pool: TestClient) -> None:

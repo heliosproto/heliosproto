@@ -6,27 +6,20 @@ from typing import Any
 
 import asyncpg
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from config import Settings, get_settings
 from db import create_pool
 from indexer import account_activity
 from soroban import is_valid_contract_strkey
-
-
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-    database_url: str = "postgresql://helios:helios@localhost:5432/helios"
-    stellar_rpc_url: str = "https://soroban-testnet.stellar.org"
-    stellar_network: str = "testnet"
 
 
 class HealthResponse(BaseModel):
     status: str
     service: str
     version: str
+    network: str
 
 
 class EventRow(BaseModel):
@@ -59,7 +52,7 @@ class ActivityResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = Settings()
+    settings = get_settings()
     pool: asyncpg.Pool | None = None
     try:
         pool = await create_pool(settings.database_url)
@@ -89,8 +82,13 @@ app = FastAPI(
 
 
 @app.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
-    return HealthResponse(status="ok", service="heliosproto-api", version="0.1.0")
+async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        service="heliosproto-api",
+        version="0.1.0",
+        network=settings.stellar_network,
+    )
 
 
 @app.get("/accounts/{address}/activity", response_model=ActivityResponse)
